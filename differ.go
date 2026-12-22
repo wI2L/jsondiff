@@ -108,7 +108,7 @@ func (d *Differ) diff(ptr pointer, src, tgt any, doc string) {
 		return
 	}
 	if !areComparable(src, tgt) {
-		if ptr.isRoot() {
+		if ptr.isRoot() && !d.opts.invertible {
 			// If incomparable values are located at the root
 			// of the document, use an add operation to replace
 			// the entire content of the document.
@@ -116,6 +116,8 @@ func (d *Differ) diff(ptr pointer, src, tgt any, doc string) {
 			d.patch = d.patch.append(OperationAdd, emptyPointer, ptr.copy(), src, tgt, 0)
 		} else {
 			// Values are incomparable, generate a replacement.
+			// It is also used for the root of an invertible patch,
+			// to keep the source value in the preceding test.
 			d.replace(ptr.copy(), src, tgt, doc)
 		}
 		return
@@ -343,9 +345,19 @@ comparisons:
 		np := ptr.clone()
 		np.appendKey("-") // "append" path
 		p := np.copy()
+		idx := ml // length of the array, without the ignored elements
 		for i := ml; i < tl; i++ {
 			ptr.appendIndex(i)
 			if !d.isIgnored(ptr) {
+				if d.opts.invertible {
+					// The "-" character never refers to an existing
+					// element, and cannot be used to remove it with
+					// the inverted patch. Use the index instead.
+					ptr.rewind()
+					ptr.appendIndex(idx)
+					p = ptr.copy()
+					idx++
+				}
 				d.add(p, tgt[i], doc)
 			}
 			ptr.rewind()
