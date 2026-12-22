@@ -72,6 +72,32 @@ func TestPatch_Invert(t *testing.T) {
 			testInvert(t, c.Before, c.After)
 		}
 	})
+	t.Run("root", func(t *testing.T) {
+		cases, err := testCasesFromFile(t, "testdata/tests/jsonpatch/root.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range cases {
+			testInvert(t, c.Before, c.After)
+		}
+	})
+	t.Run("append with ignored element", func(t *testing.T) {
+		p, err := CompareJSON([]byte(`[1]`), []byte(`[1,2,3,4]`), Invertible(), Ignores("/2"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ip, err := p.Invert()
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := `{"value":4,"op":"test","path":"/2"}
+{"op":"remove","path":"/2"}
+{"value":2,"op":"test","path":"/1"}
+{"op":"remove","path":"/1"}`
+		if got := ip.String(); got != want {
+			t.Errorf("got:\n%s\nwant:\n%s", got, want)
+		}
+	})
 }
 
 type rawTestCase struct {
