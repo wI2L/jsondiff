@@ -788,3 +788,42 @@ func unmarshalMarshal(t *testing.T, b []byte) []byte {
 	}
 	return b2
 }
+
+func TestIgnoresTruncatedArray(t *testing.T) {
+	const source = `{"items":["head","one","two","three","four"]}`
+	const target = `{"items":["head"]}`
+	for _, tc := range []struct {
+		name   string
+		ignore []string
+		want   string
+		paths  []string
+	}{
+		{"first", []string{"/items/1"}, `{"items":["head","one"]}`, []string{"/items/2", "/items/2", "/items/2"}},
+		{"middle and last", []string{"/items/2", "/items/4"}, `{"items":["head","two","four"]}`, []string{"/items/1", "/items/2"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, opts := range [][]Option{{}, {Invertible()}, {Rationalize()}, {Invertible(), Rationalize()}} {
+				p, err := CompareJSON([]byte(source), []byte(target), append(opts, Ignores(tc.ignore...))...)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var paths []string
+				for _, op := range p {
+					if op.Type == OperationRemove {
+						paths = append(paths, op.Path)
+					}
+				}
+				if !reflect.DeepEqual(paths, tc.paths) {
+					t.Errorf("remove paths = %v, want %v (patch: %v)", paths, tc.paths, p)
+				}
+				got, err := p.apply([]byte(source), true)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if string(got) != tc.want {
+					t.Errorf("patched array = %s, want %s", got, tc.want)
+				}
+			}
+		})
+	}
+}
