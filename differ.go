@@ -303,21 +303,26 @@ func (d *Differ) compareArrays(ptr pointer, src, tgt []any, doc string) {
 	sl, tl := len(src), len(tgt)
 	ml := min(sl, tl)
 
-	// When the source array contains more elements
-	// than the target, entries are being removed
-	// from the destination and the removal index
-	// is always equal to the original array length.
+	// Removing an entry shifts the remaining entries down. A retained
+	// entry keeps its slot, so the next remove must use a higher index.
 	if tl < sl {
-		np := ptr.clone()
-		np.appendIndex(ml) // "removal" path
-		p := np.copy()
+		idx := ml
+		var path string
 		for i := ml; i < sl; i++ {
 			ptr.appendIndex(i)
-
-			if !d.isIgnored(ptr) {
-				d.remove(p, src[i])
-			}
+			ignored := d.isIgnored(ptr)
 			ptr.rewind()
+			if ignored {
+				idx++
+				path = ""
+				continue
+			}
+			if path == "" {
+				ptr.appendIndex(idx)
+				path = ptr.copy()
+				ptr.rewind()
+			}
+			d.remove(path, src[i])
 		}
 		goto comparisons // skip equivalence test since arrays are different
 	}
