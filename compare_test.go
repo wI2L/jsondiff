@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -380,6 +381,39 @@ func TestCompareJSON_factorizeStaleTest(t *testing.T) {
 	}
 	if op := patch[1]; op.Type != OperationMove || op.From != "/0" || op.Path != "/1" {
 		t.Errorf("expected second operation to move /0 to /1, got %q from %q to %q", op.Type, op.From, op.Path)
+	}
+}
+
+func TestCompareJSON_factorizeMovesIntoRationalizedObject(t *testing.T) {
+	// Padding keeps the replacement local to /theme. Moving color
+	// into it would invalidate its test. The earlier move into /labels
+	// must survive, and renaming size within /theme is covered by the replacement.
+	padding := strings.Repeat("x", 256)
+	src := []byte(`{"brand":"logo","color":"blue","labels":{},"theme":{"icons":false,"size":"M"},"unchanged":"` + padding + `"}`)
+	tgt := []byte(`{"labels":{"name":"logo"},"theme":{"color":"blue","icons":true,"width":"M"},"unchanged":"` + padding + `"}`)
+
+	patch, err := CompareJSON(src, tgt, Factorize(), Rationalize(), Invertible())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := patch.apply(src, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !jsonBytesEqual(t, got, tgt) {
+		t.Errorf("apply produced %s, want %s", got, tgt)
+	}
+
+	inverse, err := patch.Invert()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err = inverse.apply(tgt, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !jsonBytesEqual(t, got, src) {
+		t.Errorf("inverse produced %s, want %s", got, src)
 	}
 }
 

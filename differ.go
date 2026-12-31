@@ -12,6 +12,7 @@ type Differ struct {
 	hashmap        map[uint64]jsonNode
 	opts           options
 	patch          Patch
+	moves          []int // positions where factorization replaced a remove with a move
 	targetBytes    []byte
 	ptr            pointer
 	hasher         hasher
@@ -45,6 +46,7 @@ type jsonNode struct {
 // underlying storage for use by future comparisons.
 func (d *Differ) Reset() {
 	d.patch = d.patch[:0]
+	d.moves = d.moves[:0]
 	d.ptr.reset()
 
 	// Optimized map clear.
@@ -126,6 +128,7 @@ func (d *Differ) diff(ptr pointer, src, tgt any, doc string) {
 	// Save the current size of the patch to detect later
 	// on if we have new operations to rationalize.
 	size := len(d.patch)
+	firstMove := len(d.moves)
 
 	// Values are comparable, but are not
 	// equivalent.
@@ -148,7 +151,7 @@ func (d *Differ) diff(ptr pointer, src, tgt any, doc string) {
 	}
 	// Rationalize new operations, if any.
 	if d.opts.rationalize && len(d.patch) > size {
-		d.rationalize(ptr, src, tgt, size, doc)
+		d.rationalize(ptr, src, tgt, size, firstMove, doc)
 	}
 }
 
@@ -196,7 +199,7 @@ func (d *Differ) prepare(ptr pointer, src, tgt any) {
 	}
 }
 
-func (d *Differ) rationalize(ptr pointer, src, tgt any, lastOpIdx int, doc string) {
+func (d *Differ) rationalize(ptr pointer, src, tgt any, lastOpIdx, firstMove int, doc string) {
 	if d.ignoredChange(ptr, src, tgt) {
 		// Replacing an ancestor would also replace ignored values.
 		return
@@ -218,6 +221,17 @@ func (d *Differ) rationalize(ptr pointer, src, tgt any, lastOpIdx int, doc strin
 	// the two objects, replace the last operations.
 	if curLen > replaceOp.jsonLength() {
 		d.patch = d.patch[:lastOpIdx]
+
+		// A move into this subtree can occupy an earlier removal's slot.
+		// Keep just the removal so the test of the original subtree
+		// still sees its value before the move.
+		for _, i := range d.moves[firstMove:] {
+			if i < lastOpIdx {
+				op := d.patch[i]
+				d.patch[i] = Operation{Type: OperationRemove, Path: op.From, OldValue: op.OldValue}
+			}
+		}
+		d.moves = d.moves[:firstMove]
 
 		// Allocate a new string for the operation's path.
 		replaceOp.Path = ptr.copy()
@@ -512,6 +526,9 @@ func (d *Differ) add(path string, v any, doc string) {
 		if !hasProperPathPrefix(op.Path, path) && !shiftsPath(d.patch[idx+1:], path) {
 			d.patch = d.patch.remove(idx)
 			d.patch = d.patch.insert(idx, OperationMove, op.Path, path, v, v, 0)
+			if d.opts.rationalize && d.opts.invertible {
+				d.moves = append(d.moves, idx)
+			}
 			return
 		}
 	}
