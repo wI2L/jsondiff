@@ -1,16 +1,18 @@
 package jsondiff
 
 import (
+	"bytes"
 	"encoding/json"
 )
 
 // MergePatch returns a JSON Merge Patch (RFC 7386)
 // of the differences between the JSON representations
-// of the given values.
+// of the given values. Numbers are compared by their JSON representation
+// without converting them to float64.
 func MergePatch(src, tgt any) ([]byte, error) {
 	opts := options{
 		marshal:   json.Marshal,
-		unmarshal: json.Unmarshal,
+		unmarshal: unmarshalMergePatch,
 	}
 	si, _, err := marshalUnmarshal(src, opts)
 	if err != nil {
@@ -23,18 +25,29 @@ func MergePatch(src, tgt any) ([]byte, error) {
 	return json.Marshal(mergePatch(si, ti))
 }
 
-// MergePatchJSON compares the given JSON documents
-// and returns the differences relative to the former
-// as a JSON Merge Patch (RFC 7386)
+// MergePatchJSON returns a JSON Merge Patch (RFC 7386) describing the
+// changes from src to tgt. Numbers are compared by their JSON representation,
+// so 1 and 1.0 can produce a change.
 func MergePatchJSON(src, tgt []byte) ([]byte, error) {
 	var si, ti any
-	if err := json.Unmarshal(src, &si); err != nil {
+	if err := unmarshalMergePatch(src, &si); err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(tgt, &ti); err != nil {
+	if err := unmarshalMergePatch(tgt, &ti); err != nil {
 		return nil, err
 	}
 	return json.Marshal(mergePatch(si, ti))
+}
+
+func unmarshalMergePatch(data []byte, v any) error {
+	// Decode reads just one value. Keep Unmarshal's syntax errors for
+	// invalid documents, including data after the first value.
+	if !json.Valid(data) {
+		return json.Unmarshal(data, v)
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	return dec.Decode(v)
 }
 
 func mergePatch(src, tgt any) any {

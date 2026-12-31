@@ -67,3 +67,36 @@ func Test_mergePatch_nullTarget(t *testing.T) {
 		})
 	}
 }
+
+func TestMergePatchLargeIntegers(t *testing.T) {
+	const want = `{"id":9007199254740993}`
+	patch, err := MergePatch(
+		map[string]int64{"id": 9007199254740992, "parent": 9007199254740995},
+		map[string]int64{"id": 9007199254740993, "parent": 9007199254740995},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(patch) != want {
+		t.Errorf("MergePatch got %s, want %s", patch, want)
+	}
+
+	patch, err = MergePatchJSON([]byte(`{}`), []byte(want))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(patch) != want {
+		t.Errorf("MergePatchJSON got %s, want %s", patch, want)
+	}
+}
+
+func TestMergePatchJSONTrailingData(t *testing.T) {
+	doc := []byte(`{}`)
+	invalid := []byte(`{} []`)
+	if _, err := MergePatchJSON(invalid, doc); err == nil {
+		t.Error("accepted trailing data in source")
+	}
+	if _, err := MergePatchJSON(doc, invalid); err == nil {
+		t.Error("accepted trailing data in target")
+	}
+}
